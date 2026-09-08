@@ -106,6 +106,25 @@ ipcMain.handle('image:save-dialog', async (_e, { defaultName } = {}) => {
   return r.filePath;
 });
 
+// ── The update package (for "Install from a file" in the device manager) ──
+ipcMain.handle('package:save-dialog', async (_e, { defaultName } = {}) => {
+  const r = await dialog.showSaveDialog(win, {
+    title: 'Save the update package',
+    defaultPath: defaultName || 'ramtech-app.tar.gz',
+    filters: [
+      { name: 'RAMTECH update package (*.tar.gz)', extensions: ['tar.gz', 'gz'] },
+      { name: 'All Files (*.*)', extensions: ['*'] },
+    ],
+  });
+  if (r.canceled || !r.filePath) return null;
+  return r.filePath;
+});
+
+ipcMain.handle('package:download', async (_e, { asset, dest }) => {
+  return await releases.downloadTo(asset, dest,
+    (progress) => { if (win) win.webContents.send('package:progress', progress); });
+});
+
 ipcMain.handle('image:export', async (_e, { src, dest }) => {
   return await exporter.exportImage({
     src,

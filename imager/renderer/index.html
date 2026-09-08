@@ -77,6 +77,8 @@
 <footer class="actions">
   <p id="write-hint" class="muted"></p>
   <div class="action-buttons">
+    <button id="save-package" class="secondary" disabled
+            title="Downloads the update package a panel installs from Software update → Install from a file">Save update package</button>
     <button id="export" class="secondary" disabled>Export as .img.gz</button>
     <button id="write" class="primary" disabled>Write to USB</button>
   </div>
@@ -94,8 +96,8 @@
 
 <div id="export-done" class="overlay" hidden>
   <div class="panel">
-    <h2 class="ok">Image exported successfully</h2>
-    <p class="muted">Your RAMTECH OS disk image was saved to:</p>
+    <h2 id="export-title" class="ok">Image exported successfully</h2>
+    <p id="export-sub" class="muted">Your RAMTECH OS disk image was saved to:</p>
     <div id="export-path" class="path-box"></div>
     <div class="panel-actions">
       <button id="export-show" class="primary">Show in folder</button>

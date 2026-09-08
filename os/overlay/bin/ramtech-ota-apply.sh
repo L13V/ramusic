@@ -2,6 +2,10 @@
 # RAMTECH OTA installer.
 #   ramtech-ota-apply.sh <tarball-url> <version> [--sha256-url <url>]
 #                                                  install a release
+#   ramtech-ota-apply.sh --file <path> <version>   install a tarball already on
+#                                                  disk (offline/local update:
+#                                                  the admin UI uploads one to
+#                                                  $ROOT/ota/ and calls this)
 #   ramtech-ota-apply.sh --rollback                return to the previous release
 #
 # Launched detached (systemd-run --unit=ramtech-ota) by the admin service so it
@@ -93,7 +97,15 @@ if [ "${1:-}" = "--rollback" ]; then
 fi
 
 # ── Install mode ─────────────────────────────────────────────
-URL="${1:-}"; VER="${2:-}"; shift 2 2>/dev/null || true
+# Two sources, one pipeline: a URL to download, or a file already on disk that
+# the admin UI received as an upload. Everything after the fetch is identical,
+# rollback and health check included.
+URL=""; LOCAL_FILE=""
+if [ "${1:-}" = "--file" ]; then
+  LOCAL_FILE="${2:-}"; VER="${3:-}"; shift 3 2>/dev/null || true
+else
+  URL="${1:-}"; VER="${2:-}"; shift 2 2>/dev/null || true
+fi
 SHA_URL=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -101,8 +113,11 @@ while [ $# -gt 0 ]; do
     *) shift;;
   esac
 done
-if [ -z "$URL" ] || [ -z "$VER" ]; then
-  set_status failed "" "usage: ramtech-ota-apply.sh <url> <version> [--sha256-url <url>]"; exit 2
+if [ -z "$VER" ] || { [ -z "$URL" ] && [ -z "$LOCAL_FILE" ]; }; then
+  set_status failed "" "usage: ramtech-ota-apply.sh <url> <version> [--sha256-url <url>] | --file <path> <version>"; exit 2
+fi
+if [ -n "$LOCAL_FILE" ] && [ ! -f "$LOCAL_FILE" ]; then
+  set_status failed "$VER" "Uploaded package $LOCAL_FILE is gone."; exit 1
 fi
 # $VER becomes a directory name that this script later rm -rf's, as root. It
 # arrives from a GitHub release tag, so it is only as trustworthy as whatever
@@ -116,11 +131,23 @@ case "$VER" in
 esac
 DEST_REL="releases/$VER"
 DEST="$ROOT/$DEST_REL"
+# A local install can legitimately carry a version that is already on the disk:
+# re-installing the running build, or a hand-built tarball that reuses its tag.
+# Overwriting releases/$VER in place would rm -rf the files of a release that
+# `current` (or the rollback pointer) still points at, so give it its own dir.
+if [ -n "$LOCAL_FILE" ] && [ -e "$DEST" ]; then
+  DEST_REL="releases/$VER+local-$(date +%Y%m%d-%H%M%S)"
+  DEST="$ROOT/$DEST_REL"
+fi
 
-set_status downloading "$VER"
 TARBALL="$ROOT/ota/download.tar.gz"
-if ! curl -fL --retry 3 -m 600 -o "$TARBALL" "$URL"; then
-  set_status failed "$VER" "Download failed."; exit 1
+if [ -n "$LOCAL_FILE" ]; then
+  TARBALL="$LOCAL_FILE"          # uploaded package: already on disk
+else
+  set_status downloading "$VER"
+  if ! curl -fL --retry 3 -m 600 -o "$TARBALL" "$URL"; then
+    set_status failed "$VER" "Download failed."; exit 1
+  fi
 fi
 
 # Verify before unpacking: everything below runs this archive's code as root.
@@ -142,7 +169,8 @@ set_status installing "$VER"
 rm -rf "$DEST.part" "$DEST"
 mkdir -p "$DEST.part"
 if ! tar -xzf "$TARBALL" -C "$DEST.part"; then
-  rm -rf "$DEST.part"; set_status failed "$VER" "Archive extraction failed."; exit 1
+  rm -rf "$DEST.part"; rm -f "$TARBALL"
+  set_status failed "$VER" "Archive extraction failed."; exit 1
 fi
 rm -f "$TARBALL"
 if [ ! -f "$DEST.part/app/server.js" ] || [ ! -f "$DEST.part/admin/server.js" ]; then

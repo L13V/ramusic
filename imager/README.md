@@ -4,6 +4,12 @@ A GUI for the one job: **get RAMTECH OS onto a USB stick.** Pick the image, pick
 the stick, press Write. It downloads the latest release, verifies its SHA-256,
 erases the stick, writes the raw image and reads it back to check it.
 
+It also carries the other half of the same release: **Save update package**
+downloads `ramtech-app-<version>.tar.gz` — checksum-verified the same way — to a
+file you can hand to an already-deployed panel through the device manager's
+**Software update → Install from a file**. Same release as the stick it writes,
+so a panel updated this way and a panel imaged this way run the same code.
+
 ```bash
 npm install
 npm start                # run from source

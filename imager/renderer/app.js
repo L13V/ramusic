@@ -54,6 +54,7 @@ const fmt = (b) => {
   };
   $('refresh').onclick = refreshDrives;
   $('export').onclick = startExport;
+  $('save-package').onclick = savePackage;
   $('export-show').onclick = () => {
     if (state.exportedPath) window.imager.showItemInFolder(state.exportedPath);
   };
@@ -96,6 +97,15 @@ const fmt = (b) => {
       [pctStr, `${fmt(written)} of ${fmt(total)}`, rateStr].filter(Boolean).join(' · '),
       false,
       'Writing image file to disk…'
+    );
+  });
+  window.imager.onPackageProgress(({ phase, received, total }) => {
+    showBusy(
+      phase === 'checking' ? 'Checking the package…' : 'Downloading the update package…',
+      total ? received / total : 0,
+      `${fmt(received)} of ${fmt(total)}`,
+      false,
+      'Saving a file — nothing is written to the stick.'
     );
   });
   window.imager.onWriteProgress(onWriteProgress);
@@ -238,6 +248,14 @@ function updateButtons() {
   const canExport = haveImage && !state.busy;
   $('export').disabled = !canExport;
 
+  // The package always comes from the published release, whatever the image
+  // source is — a locally built one is `bash os/make-package.sh` instead.
+  const pkg = state.release && state.release.app;
+  $('save-package').disabled = !pkg || state.busy;
+  $('save-package').title = pkg
+    ? `Downloads ${pkg.name} — install it from the device manager: Software update → Install from a file`
+    : 'Needs the published release; this one has no update package.';
+
   const willBuild = usingBuild() && (!state.build || state.forceRebuild);
   $('write').textContent = willBuild ? 'Build & Write to USB' : 'Write to USB';
   $('export').textContent = willBuild ? 'Build & Export .img.gz' : 'Export as .img.gz';
@@ -292,6 +310,37 @@ async function startExport() {
     finishBusy();
 
     state.exportedPath = result.path;
+    $('export-title').textContent = 'Image exported successfully';
+    $('export-sub').textContent = 'Your RAMTECH OS disk image was saved to:';
+    $('export-path').textContent = result.path;
+    $('export-done').hidden = false;
+  } catch (err) {
+    finishBusy();
+    showError(cleanIpcError(err));
+  }
+}
+
+// The app/admin/updater package for a panel that cannot reach GitHub itself:
+// saved here, then handed to the device manager's "Install from a file".
+async function savePackage() {
+  const pkg = state.release && state.release.app;
+  if (!pkg) return;
+
+  const destPath = await window.imager.savePackageDialog({ defaultName: pkg.name });
+  if (!destPath) return;
+
+  state.busy = true;
+  updateButtons();
+  try {
+    showBusy('Downloading the update package…', 0, '', false,
+      'Saving a file — nothing is written to the stick.');
+    const result = await window.imager.downloadPackage({ asset: pkg, dest: destPath });
+    finishBusy();
+
+    state.exportedPath = result.path;
+    $('export-title').textContent = 'Update package saved';
+    $('export-sub').textContent =
+      `${state.release.version} · ${fmt(result.size)} — on the panel, open the device manager and use Software update → Install from a file.`;
     $('export-path').textContent = result.path;
     $('export-done').hidden = false;
   } catch (err) {

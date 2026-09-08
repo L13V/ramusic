@@ -251,6 +251,8 @@ admin/              RAMTECH device manager web UI (port 8080) — see below
 os/                 RAMTECH OS live-USB image build (Debian live-build) — see below
 os/overlay/         What gets baked into the image: systemd units, OTA scripts,
                     kiosk session, branding, seeded .env
+os/make-package.sh  Builds the update package "Install from a file" takes (the
+                    same artifact CI publishes)
 imager/             RAMTECH Imager — the Electron GUI that writes the image to USB
 deploy/install.sh   Manual installer for an existing Debian/Armbian board
 .github/workflows/  release.yml: tag v* → OTA tarball on GitHub Releases
@@ -333,6 +335,11 @@ GitHub Releases, installs atomically, health-checks the app and **rolls back
 automatically** if the new version doesn't come up. Optional daily auto-update
 timer. Updates land on the persistence partition, so they stick.
 
+A panel with no internet — or one that has to run a build nobody released — uses
+**Install from a file** in that same panel: pick a `ramtech-app-vX.Y.Z.tar.gz`
+off your laptop and it goes through the identical pipeline. See
+[Updating a device without internet](#updating-a-device-without-internet).
+
 ## Building the image yourself
 ```bash
 bash os/build.sh                  # ~30 min the first time, ~15 after
@@ -378,3 +385,50 @@ bundled), publishes a GitHub Release, then builds the OS image against that
 release and attaches it too. Existing sticks pick the app up via **Check** in
 the device manager or the daily timer; the imager offers the new image to
 anyone writing a fresh stick.
+
+## Updating a device without internet
+
+Every panel is not on a network that can reach GitHub, and not every build is
+worth a release. **Software update → Install from a file** in the device manager
+takes the package straight from the browser instead, and runs it through the
+same machinery as an OTA update: checked, unpacked into
+`/opt/ramtech/releases/`, `current` flipped, app restarted and health-checked —
+**rolled back automatically** if the new version doesn't come up. It lands on
+the persistence partition, so it survives reboots like any other update.
+
+Get a package on a machine that *does* have internet, three ways:
+
+- **RAMTECH Imager → Save update package** — the same app you write sticks with.
+  It pulls `ramtech-app-vX.Y.Z.tar.gz` from the release it would write, checks
+  its SHA-256, and saves it where you point it.
+- Download it from this repo's Releases by hand.
+- Build the exact same artifact from a checkout:
+
+```bash
+npm ci --omit=dev --prefix app
+npm ci --omit=dev --prefix admin
+bash os/make-package.sh v1.2.3        # → ramtech-app-v1.2.3.tar.gz (+ .sha256)
+```
+
+Then open `http://ramtech.local:8080`, pick the file, and press **Install
+package**. The upload has a progress bar; the install reports itself on the same
+bar an OTA update uses.
+
+Two things work differently from an OTA update, both on purpose:
+
+- **It doesn't have to be newer.** Reinstalling the running version, or
+  installing an older one to back out of a bad build, is allowed — a local
+  install is a deliberate act, not a check for something better.
+- **It never overwrites a release directory that is in use.** A package whose
+  version is already installed lands beside it as `vX.Y.Z+local-<timestamp>`,
+  so the running release stays intact and **Roll back** still returns to it.
+
+The version has to be a plain `vX.Y.Z` (the device turns it into a directory
+name as root, so anything else is refused), and it is read from the `VERSION`
+file inside the package — which is also how a truncated or corrupt upload is
+caught before anything on the device is touched.
+
+> This updates the RAMTECH software stack — app, device manager and updater —
+> which is what a release is. The Debian base underneath comes from the USB
+> image: `apt upgrade` in the device manager patches it, and a new base image
+> means writing a new stick with the imager.

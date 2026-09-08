@@ -9,3 +9,4 @@ ramtech-app-*.tar.gz
 auth.json
 os/out/
 imager/dist/
+*.tar.gz.sha256

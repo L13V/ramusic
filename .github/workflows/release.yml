@@ -69,26 +69,13 @@ jobs:
           shellcheck -S warning deploy/install.sh start.sh stop.sh
           shellcheck -S warning -s bash os/live/hooks/normal/*.hook.chroot
 
+      # The same script anyone can run locally to build a package for the device
+      # manager's "Install from a file" — one recipe, so a hand-built package is
+      # identical to a released one. It also writes the .sha256 that devices
+      # verify a download against before unpacking it as root.
       - name: Build tarball
         run: |
-          STAGE="$(mktemp -d)"
-          cp -r app admin "$STAGE/"
-          mkdir -p "$STAGE/bin"
-          cp os/overlay/bin/*.sh "$STAGE/bin/"
-          chmod +x "$STAGE/bin/"*.sh "$STAGE/app/deploy/"*.sh
-          printf '%s\n' "$TAG" > "$STAGE/VERSION"
-          # Stamp the shipped manifests so anything that reads package.json
-          # agrees with VERSION. Only the tarball is stamped — writing the bump
-          # back to main would trigger this workflow again on its own commit.
-          for pkg in "$STAGE/app/package.json" "$STAGE/admin/package.json"; do
-            node -e 'const f=process.argv[1],p=require(f);p.version=process.argv[2].replace(/^v/,"");require("fs").writeFileSync(f,JSON.stringify(p,null,2)+"\n")' "$pkg" "$TAG"
-          done
-          # Never ship local state or secrets.
-          rm -rf "$STAGE/app/.data" "$STAGE/app/.env"
-          tar -czf "ramtech-app-$TAG.tar.gz" -C "$STAGE" app admin bin VERSION
-          # Devices verify the download against this before unpacking it as
-          # root, the same way the imager verifies the OS image.
-          sha256sum "ramtech-app-$TAG.tar.gz" > "ramtech-app-$TAG.tar.gz.sha256"
+          bash os/make-package.sh "$TAG" .
           tar -tzf "ramtech-app-$TAG.tar.gz" | head -5
           cat "ramtech-app-$TAG.tar.gz.sha256"
 

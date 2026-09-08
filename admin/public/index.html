@@ -13,13 +13,16 @@
 }
 *{margin:0;padding:0;box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font-family:"Inter","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased;min-height:100vh}
-button{font:inherit;cursor:pointer;border:0;border-radius:9px;padding:8px 14px;background:var(--panel2);color:var(--fg);transition:.15s}
+button{font:inherit;cursor:pointer;border:0;border-radius:9px;padding:8px 14px;background:var(--panel2);color:var(--fg);transition:.15s;white-space:nowrap}
 button:hover{filter:brightness(1.25)}
 button.primary{background:var(--accent);color:#00121c;font-weight:700}
 button.danger{background:rgba(255,77,79,.16);color:var(--bad)}
 button:disabled{opacity:.4;cursor:default}
 input,select{font:inherit;background:#0e1219;border:1px solid var(--brd);border-radius:9px;color:var(--fg);padding:8px 12px;outline:none;width:100%}
 input:focus{border-color:var(--accent)}
+input[type=file]{padding:6px;cursor:pointer;color:var(--dim);font-size:13px}
+input[type=file]::file-selector-button{font:inherit;margin-right:10px;border:0;border-radius:7px;padding:6px 12px;background:var(--panel2);color:var(--fg);cursor:pointer}
+input[type=file]::file-selector-button:hover{filter:brightness(1.25)}
 header{display:flex;align-items:center;gap:14px;padding:18px 26px;border-bottom:1px solid var(--brd);position:sticky;top:0;background:rgba(11,14,18,.9);backdrop-filter:blur(10px);z-index:5}
 header img{height:34px}
 header .t{font-weight:800;letter-spacing:.28em;font-size:14px}
@@ -27,7 +30,7 @@ header .t small{display:block;letter-spacing:.1em;color:var(--dim);font-weight:5
 header .right{margin-left:auto;display:flex;gap:10px;align-items:center}
 .chip{font-size:11px;letter-spacing:.08em;color:var(--dim);border:1px solid var(--brd);border-radius:99px;padding:4px 10px}
 main{max-width:1080px;margin:0 auto;padding:26px;display:grid;gap:20px}
-.grid{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.grid{display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));align-items:start}
 .card{background:var(--panel);border:1px solid var(--brd);border-radius:var(--radius);padding:20px}
 .card h2{font-size:13px;letter-spacing:.22em;color:var(--dim);font-weight:700;margin-bottom:16px;text-transform:uppercase}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:14px}
@@ -36,6 +39,13 @@ main{max-width:1080px;margin:0 auto;padding:26px;display:grid;gap:20px}
 .stat .l{font-size:11px;color:var(--faint);letter-spacing:.08em;margin-top:4px;text-transform:uppercase}
 .row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--brd)}
 .row:last-child{border-bottom:0}
+/* First row in a card: no rule above it, no double padding under the heading. */
+.row.flush{border-bottom:0;padding-top:0}
+.row .name.plain{font-weight:500;font-size:14px}
+.card-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.card-head h2{margin-bottom:0}
+.card-head .acts{margin-left:auto;display:flex;gap:8px}
+.btn-sm{font-size:12px;padding:4px 10px}
 .dot{width:9px;height:9px;border-radius:99px;background:var(--faint);flex:none}
 .dot.on{background:var(--ok);box-shadow:0 0 8px var(--ok)}
 .dot.off{background:var(--bad)}
@@ -43,13 +53,22 @@ main{max-width:1080px;margin:0 auto;padding:26px;display:grid;gap:20px}
 .row .sub{color:var(--faint);font-size:12px}
 .row .acts{display:flex;gap:6px}
 .row .acts button{padding:5px 10px;font-size:12px}
-pre{background:#07090c;border:1px solid var(--brd);border-radius:10px;padding:14px;font-size:12px;line-height:1.55;overflow:auto;max-height:340px;white-space:pre-wrap;word-break:break-all;color:#b9c4d4}
-.field{display:grid;gap:6px;margin-bottom:12px}
+pre{background:#07090c;border:1px solid var(--brd);border-radius:10px;padding:14px;font-size:12px;line-height:1.55;overflow:auto;max-height:340px;white-space:pre-wrap;overflow-wrap:anywhere;color:#b9c4d4}
+.field{display:grid;gap:6px;margin-bottom:14px}
 .field label{font-size:12px;color:var(--dim);letter-spacing:.05em}
+.card>.field:last-child,.card>.inline:last-child{margin-bottom:0}
 .inline{display:flex;gap:10px;align-items:center}
+/* Field + button rows: the field takes the slack, the button keeps its label. */
+.inline>input,.inline>select{flex:1;min-width:0}
+.inline>button{flex:none}
+/* A block that starts a new topic inside a card. */
+.sep{margin-top:16px;padding-top:14px;border-top:1px solid var(--brd)}
+.hint{color:var(--faint);font-size:12px}
 .msg{font-size:13px;margin-top:10px;min-height:18px}
+/* Empty status lines were holding 28px of blank space open permanently. */
+.msg:empty{display:none}
 .msg.ok{color:var(--ok)} .msg.err{color:var(--bad)}
-.badge{font-size:11px;padding:3px 9px;border-radius:99px;background:var(--panel2);color:var(--dim)}
+.badge{display:inline-block;font-size:11px;padding:3px 9px;border-radius:99px;background:var(--panel2);color:var(--dim)}
 .badge.up{background:rgba(0,170,255,.15);color:var(--accent);font-weight:700}
 #login{max-width:380px;margin:12vh auto;text-align:center}
 #login img{height:52px;margin-bottom:18px}
@@ -145,7 +164,7 @@ pre{background:#07090c;border:1px solid var(--brd);border-radius:10px;padding:14
 
     <div class="card">
       <h2>Software update</h2>
-      <div class="row" style="border:0;padding-top:0">
+      <div class="row flush">
         <div class="name">Installed <span id="curVer" class="badge">—</span></div>
         <div class="acts">
           <button onclick="checkUpdate()">Check</button>
@@ -156,14 +175,24 @@ pre{background:#07090c;border:1px solid var(--brd);border-radius:10px;padding:14
       <div id="updInfo" class="msg"></div>
       <div id="otaProg" class="hidden"><div class="bar"><i id="otaBar"></i></div>
         <div class="msg" id="otaMsg"></div></div>
-      <div class="row" style="margin-top:6px">
-        <div class="name" style="font-weight:500;font-size:14px">Automatic daily updates</div>
+      <div class="row">
+        <div class="name plain">Automatic daily updates</div>
         <div class="toggle" id="autoTgl" onclick="toggleAuto()"><i></i></div>
       </div>
-      <div class="field" style="margin-top:10px">
+      <div class="field">
         <label>GitHub repo (owner/name)</label>
         <div class="inline"><input id="repoIn" placeholder="youruser/spotify-tv-jam">
           <button onclick="saveRepo()">Save</button></div>
+      </div>
+      <div class="field sep">
+        <label>Install from a file — no internet needed</label>
+        <input id="pkgFile" type="file" accept=".gz,.tgz,application/gzip">
+        <div class="inline">
+          <button id="pkgBtn" onclick="uploadPackage()">Install package</button>
+          <span class="hint">ramtech-app-vX.Y.Z.tar.gz</span>
+        </div>
+        <div id="pkgProg" class="hidden"><div class="bar"><i id="pkgBar"></i></div></div>
+        <div id="pkgMsg" class="msg"></div>
       </div>
     </div>
 
@@ -171,12 +200,12 @@ pre{background:#07090c;border:1px solid var(--brd);border-radius:10px;padding:14
       <h2>Network</h2>
       <div id="netDevs"></div>
       <div id="wifiBox" class="hidden">
-        <div class="inline" style="margin:10px 0 6px">
+        <div class="inline" style="margin-bottom:6px">
           <button onclick="wifiScan()">Scan Wi-Fi</button><span id="wifiMsg" class="msg"></span>
         </div>
         <div id="wifiList"></div>
       </div>
-      <div class="field" style="margin-top:12px">
+      <div class="field">
         <label>Hostname</label>
         <div class="inline"><input id="hostIn"><button onclick="saveHost()">Apply</button></div>
         <div id="hostMsg" class="msg"></div>
@@ -185,13 +214,13 @@ pre{background:#07090c;border:1px solid var(--brd);border-radius:10px;padding:14
 
     <div class="card">
       <h2>DNS over HTTPS (DoH)</h2>
-      <div class="row" style="border:0;padding-top:0">
+      <div class="row flush">
         <div class="name">Quad9 DoH (9.9.9.9)<div class="sub" id="dohSub">Encrypted DNS via RFC 8484 over HTTP/2</div></div>
         <div class="toggle on" id="dohTgl" onclick="toggleDoh()"><i></i></div>
       </div>
-      <div id="dohStatusBadge" class="badge up" style="display:inline-block;margin:6px 0 10px">Active · 127.0.0.1:53</div>
+      <div id="dohStatusBadge" class="badge up" style="margin:2px 0 10px">Active · 127.0.0.1:53</div>
       <div id="dohError" class="msg err hidden" style="margin:0 0 10px"></div>
-      <div class="field" style="margin-top:4px">
+      <div class="field">
         <label>Upstream DoH Provider URL</label>
         <div class="inline">
           <input id="dohUpstream" placeholder="https://dns.quad9.com/dns-query" value="https://dns.quad9.com/dns-query">
@@ -203,7 +232,7 @@ pre{background:#07090c;border:1px solid var(--brd);border-radius:10px;padding:14
           <span class="preset-btn" id="btnGoogle" onclick="setDohPreset('https://dns.google/dns-query', 'btnGoogle')">Google (8.8.8.8)</span>
         </div>
       </div>
-      <div class="field" style="margin-top:12px;border-top:1px solid var(--brd);padding-top:10px">
+      <div class="field sep">
         <label>Test DoH Resolution</label>
         <div class="inline">
           <input id="dohTestDomain" placeholder="spotify.com" value="spotify.com" style="max-width:200px">
@@ -216,14 +245,14 @@ pre{background:#07090c;border:1px solid var(--brd);border-radius:10px;padding:14
     <div class="card">
       <h2>Audio Output</h2>
       <div id="audioOutputs"></div>
-      <div id="audioControls" class="hidden" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--brd)">
+      <div id="audioControls" class="hidden sep">
         <div class="inline" style="justify-content:space-between;margin-bottom:8px">
           <span style="font-size:12px;color:var(--dim)">Master Volume</span>
           <span id="volLabel" style="font-size:12px;font-weight:700">80%</span>
         </div>
         <div class="slider-wrap">
           <input type="range" id="volSlider" min="0" max="100" value="80" oninput="onVolInput(this.value)" onchange="onVolChange(this.value)">
-          <button id="muteBtn" onclick="toggleMute()" style="padding:6px 12px;font-size:12px;flex:none">Mute</button>
+          <button id="muteBtn" class="btn-sm" onclick="toggleMute()">Mute</button>
         </div>
       </div>
       <div id="audioMsg" class="msg"></div>
@@ -231,43 +260,45 @@ pre{background:#07090c;border:1px solid var(--brd);border-radius:10px;padding:14
 
     <div class="card">
       <h2>Remote Desktop</h2>
-      <div class="row" style="border:0;padding-top:0">
+      <div class="row flush">
         <div class="name">TV Display (:0)<div class="sub" id="vncSub">x11vnc + noVNC HTML5</div></div>
         <div class="acts">
           <button class="primary" onclick="openRemoteDesktop()">Open Viewer</button>
         </div>
       </div>
-      <div class="msg" style="font-size:12px;color:var(--dim);margin-top:8px">
+      <div class="hint" style="margin-top:10px">
         Live remote control of the physical TV kiosk screen. Zero install needed.
       </div>
     </div>
 
     <div class="card">
       <h2>System</h2>
-      <div class="row" style="border:0;padding-top:0">
-        <div class="name" style="font-weight:500;font-size:14px">OS packages (apt upgrade)</div>
+      <div class="row flush">
+        <div class="name plain">OS packages (apt upgrade)</div>
         <button onclick="aptUpgrade()">Upgrade</button>
       </div>
       <pre id="aptLog" class="hidden"></pre>
-      <div class="field" style="margin-top:14px">
-        <label>Change password</label>
+      <div class="field">
+        <label>Change password (6+ characters)</label>
         <input id="pwCur" type="password" placeholder="current password" style="margin-bottom:6px">
-        <div class="inline"><input id="pwNew" type="password" placeholder="new password (6+ chars)">
+        <div class="inline"><input id="pwNew" type="password" placeholder="new password">
           <button onclick="changePw()">Change</button></div>
         <div id="pwMsg" class="msg"></div>
       </div>
-      <div class="inline" style="margin-top:16px">
+      <div class="inline sep">
         <button class="danger" onclick="power('reboot')">⟳ Reboot</button>
         <button class="danger" onclick="power('poweroff')">⏻ Shut down</button>
       </div>
     </div>
+  </div>
+
   <div class="card term-card">
-    <div style="display:flex;align-items:center;margin-bottom:14px">
-      <h2 style="margin-bottom:0">Console Terminal</h2>
-      <span id="termStatus" class="badge" style="margin-left:12px">Connecting…</span>
-      <div style="margin-left:auto;display:flex;gap:8px">
-        <button onclick="clearTerm()" style="font-size:12px;padding:4px 10px">Clear</button>
-        <button onclick="sendTermInterrupt()" class="danger" style="font-size:12px;padding:4px 10px" title="Send SIGINT (Ctrl+C)">Ctrl+C</button>
+    <div class="card-head">
+      <h2>Console Terminal</h2>
+      <span id="termStatus" class="badge">Connecting…</span>
+      <div class="acts">
+        <button class="btn-sm" onclick="clearTerm()">Clear</button>
+        <button class="btn-sm danger" onclick="sendTermInterrupt()" title="Send SIGINT (Ctrl+C)">Ctrl+C</button>
       </div>
     </div>
     <div class="term-wrap">
@@ -275,10 +306,10 @@ pre{background:#07090c;border:1px solid var(--brd);border-radius:10px;padding:14
       <div class="term-input-row">
         <span class="term-prompt">ramtech:~$</span>
         <input id="termInput" class="term-input" placeholder="Type a command and press Enter..." autocomplete="off" spellcheck="false">
-        <button class="primary" onclick="submitTermInput()" style="padding:4px 12px;font-size:12px">Run</button>
+        <button class="primary btn-sm" onclick="submitTermInput()">Run</button>
       </div>
       <div class="term-chips">
-        <span style="font-size:11px;color:var(--faint);display:flex;align-items:center">Quick:</span>
+        <span class="hint" style="display:flex;align-items:center">Quick:</span>
         <span class="term-chip" onclick="quickTerm('systemctl status spotify-tv-jam ramtech-admin --no-pager')">Service Status</span>
         <span class="term-chip" onclick="quickTerm('ip -br a')">Network IPs</span>
         <span class="term-chip" onclick="quickTerm('df -h && free -h')">Disk & Mem</span>
@@ -291,7 +322,7 @@ pre{background:#07090c;border:1px solid var(--brd);border-radius:10px;padding:14
 
   <div class="card">
     <h2>Logs</h2>
-    <div class="inline" style="margin-bottom:12px">
+    <div class="inline" style="margin-bottom:12px;flex-wrap:wrap">
       <select id="logUnit" style="max-width:240px">
         <option value="spotify-tv-jam">spotify-tv-jam (dashboard)</option>
         <option value="ramtech-admin">ramtech-admin (this UI)</option>
@@ -511,6 +542,52 @@ async function rollback() {
   if (!r.ok) { $('updInfo').className = 'msg err'; $('updInfo').textContent = r.error; return; }
   watchOta();
 }
+// Local install: POST the file as the raw request body. XHR rather than fetch,
+// because fetch cannot report upload progress and these packages are big.
+async function uploadPackage() {
+  const f = $('pkgFile').files && $('pkgFile').files[0];
+  const msg = (cls, text) => { $('pkgMsg').className = 'msg ' + cls; $('pkgMsg').textContent = text; };
+  const done = () => { $('pkgBtn').disabled = false; $('pkgProg').classList.add('hidden'); };
+  if (!f) return msg('err', 'Choose a ramtech-app-vX.Y.Z.tar.gz package first.');
+  if (!confirm(`Install ${f.name} on this device?\n\nThe app restarts. If the new version does not come back up, the device rolls itself back.`)) return;
+  // Ask first: a session that has expired, or an update already running, would
+  // otherwise be discovered only after pushing a few hundred MB at the device.
+  try {
+    const s = await api('/update/status');
+    if (['downloading', 'installing', 'verifying'].includes(s.state)) {
+      return msg('err', 'An update is already running — wait for it to finish.');
+    }
+  } catch (e) {
+    if (e.message !== 'auth') msg('err', e.message);  // 'auth' already showed the login screen
+    return;
+  }
+  $('pkgBtn').disabled = true;
+  $('pkgProg').classList.remove('hidden');
+  $('pkgBar').style.width = '0%';
+  msg('', `Uploading ${f.name}…`);
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/update/upload?name=' + encodeURIComponent(f.name));
+  xhr.setRequestHeader('content-type', 'application/octet-stream');
+  xhr.upload.onprogress = (e) => {
+    if (!e.lengthComputable) return;
+    $('pkgBar').style.width = (e.loaded / e.total * 100) + '%';
+    // The server still has to inflate the archive to read its version.
+    if (e.loaded === e.total) msg('', 'Checking the package…');
+  };
+  xhr.onload = () => {
+    done();
+    if (xhr.status === 401) return show(false);
+    let r = {};
+    try { r = JSON.parse(xhr.responseText); } catch {}
+    if (!r.ok) return msg('err', r.error || `Upload failed (HTTP ${xhr.status}).`);
+    $('pkgFile').value = '';
+    msg('ok', `Installing ${r.version}…`);
+    watchOta();
+  };
+  xhr.onerror = () => { done(); msg('err', 'Upload failed — the connection dropped.'); };
+  xhr.send(f);
+}
+
 const OTA_PCT = { idle: 0, downloading: 30, installing: 60, verifying: 85, success: 100, failed: 100, rolledback: 100 };
 function watchOta() {
   $('otaProg').classList.remove('hidden'); $('applyBtn').classList.add('hidden');

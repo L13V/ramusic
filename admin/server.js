@@ -67,6 +67,9 @@ app.post('/api/update/settings', wrap((req) => ota.saveSettings({ repo: String(r
 app.post('/api/update/auto', wrap((req) => ota.setAutoUpdate(!!req.body?.enabled)));
 app.get('/api/update/check', wrap(() => ota.check()));
 app.post('/api/update/apply', wrap(() => ota.apply()));
+// Local (offline) install: the package is the raw request body — streamed to
+// disk by the OTA engine, never buffered, since a release is a few hundred MB.
+app.post('/api/update/upload', wrap((req) => ota.receiveUpload(req, req.query?.name)));
 app.post('/api/update/rollback', wrap(() => ota.rollback()));
 app.get('/api/update/status', wrap(() => ota.otaStatus()));
 
@@ -95,6 +98,9 @@ app.get('/api/apt/status', wrap(() => sys.jobStatus('apt') || { running: false, 
 app.post('/api/power/:action', wrap((req) => sys.power(req.params.action)));
 
 const server = http.createServer(app);
+// Node cuts any request off after 5 minutes by default; uploading an update
+// package over Wi-Fi can take longer than that and must not be killed midway.
+server.requestTimeout = 30 * 60_000;
 const WS_PATHS = ['/ws/vnc', '/ws/terminal'];
 vnc.setupVncWebSocket(server);
 terminal.setupTerminalWebSocket(server);
