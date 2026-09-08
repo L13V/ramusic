@@ -153,11 +153,23 @@ fi
 # Verify before unpacking: everything below runs this archive's code as root.
 if [ -n "$SHA_URL" ]; then
   set_status verifying "$VER"
-  EXPECTED="$(curl -fsS -m 60 "$SHA_URL" 2>/dev/null | awk 'NR==1{print $1}')"
-  if [ -z "$EXPECTED" ]; then
-    rm -f "$TARBALL"; set_status failed "$VER" "Could not fetch the release checksum."; exit 1
+  # -L is not optional here. A GitHub release asset URL 302s to
+  # objects.githubusercontent.com, and without -L curl writes the empty redirect
+  # body and still exits 0 — a 302 is not a failure for -f. So EXPECTED came back
+  # blank and EVERY release update died on "Could not fetch the release
+  # checksum", with the download itself perfectly fine. The tarball fetch above
+  # always had -L; this one didn't, which is why only this step failed.
+  EXPECTED="$(curl -fsSL --retry 3 --retry-delay 2 -m 60 "$SHA_URL" 2>/dev/null | awk 'NR==1{print $1}')"
+  EXPECTED="$(printf '%s' "$EXPECTED" | tr 'A-F' 'a-f')"
+  # An HTML error page or a redirect body would pass a bare -z check and then be
+  # reported as a checksum MISMATCH, which points the reader at the wrong
+  # problem. Insist on something that is actually a digest.
+  if ! printf '%s' "$EXPECTED" | grep -Eq '^[0-9a-f]{64}$'; then
+    rm -f "$TARBALL"
+    set_status failed "$VER" "Could not fetch the release checksum from $SHA_URL"
+    exit 1
   fi
-  ACTUAL="$(sha256sum "$TARBALL" | awk '{print $1}')"
+  ACTUAL="$(sha256sum "$TARBALL" | awk '{print $1}' | tr 'A-F' 'a-f')"
   if [ "$EXPECTED" != "$ACTUAL" ]; then
     rm -f "$TARBALL"
     set_status failed "$VER" "Checksum mismatch — refusing to install this download."

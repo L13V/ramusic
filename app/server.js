@@ -193,6 +193,7 @@ app.put('/api/player/transfer', requireLocal, async (req, res) => {
   const { deviceId, play = true } = req.body || {};
   if (!deviceId) return res.status(400).json({ ok: false, error: 'deviceId required' });
   try {
+    if (play) manualPlay = true;   // same intent as a forced ensure — see manualPlay
     const tok = await getAccessToken(env);
     const r = await fetch('https://api.spotify.com/v1/me/player', {
       method: 'PUT',
@@ -316,6 +317,20 @@ let zeroGuestsSince = 0;              // debounce: a lookup blip must not pause
 const GUEST_GONE_GRACE_MS = 15_000;   // guests must be gone this long to pause
 let lastScanAt = 0;                   // last time someone scanned the Jam QR
 const SCAN_GRACE_MS = 60_000;         // hold the host armed that long after a scan
+// A human pressed play here — the TV's "▶ Play on this TV" button, or its touch
+// transport. The idle sweep below used to undo exactly that: with no Jam guest
+// visible it paused the TV's own device GUEST_GONE_GRACE_MS after the press, so
+// pressing play bought 15 seconds of music and then silence, every time. And
+// when the Jam member lookup is degraded (no sp_dc, or the social-connect
+// endpoint blips) the guest count is permanently 0, so the automatic path never
+// starts either — that combination is "music won't play" with no error anywhere.
+//
+// "Joining is the play press" only ever meant we won't START the music for you.
+// It never meant we'll STOP music you started. This is the mirror of the rule
+// the sweep already honours in the other direction (a deliberate pause isn't
+// fought): a deliberate play isn't fought either, until something equally
+// deliberate — a pause — takes it back.
+let manualPlay = false;
 
 async function manageJamPlayback(state) {
   if (isDemo() || !autoPlayOnGuest()) return;
@@ -332,6 +347,10 @@ async function manageJamPlayback(state) {
     jamAuto.started = true;
     return;
   }
+
+  // Someone at the TV asked for music. Leave it alone — an empty guest list is
+  // not a reason to override a person standing in front of the screen.
+  if (manualPlay) { zeroGuestsSince = 0; return; }
 
   // Someone just scanned to (re)join: joining takes a few seconds to show up in
   // the member list, and pausing the host in that window is exactly what makes a
@@ -365,6 +384,11 @@ app.put('/api/player/ensure', requireLocal, async (req, res) => {
   const { deviceId, force } = req.body || {};
   if (!deviceId) return res.status(400).json({ ok: false, error: 'deviceId required' });
   try {
+    // A forced ensure is the ▶ button on the TV. Record the intent BEFORE the
+    // await: ensurePlaying sleeps ~1.7s, and an /api/state poll landing inside
+    // that window would otherwise sweep the room as idle and pause the very
+    // playback this call is starting.
+    if (force) manualPlay = true;
     const started = await ensurePlaying(deviceId, { force: !!force });
     res.json({ ok: true, started });
   } catch (e) {
@@ -401,6 +425,11 @@ app.post('/api/player/control/:action', requireLocal, async (req, res) => {
   };
   const m = map[req.params.action];
   if (!m) return res.status(400).json({ ok: false, error: 'bad action' });
+  // The clearest statement of intent there is. Play means keep it playing; pause
+  // hands the room back to the guest-count sweep (and next/previous say nothing
+  // either way, so they leave the flag alone).
+  if (req.params.action === 'play') manualPlay = true;
+  if (req.params.action === 'pause') manualPlay = false;
   try {
     const tok = await getAccessToken(env);
     const r = await fetch(`https://api.spotify.com/v1${m[1]}`, {

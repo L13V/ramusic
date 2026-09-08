@@ -50,6 +50,73 @@ export const tunnelPending = () =>
   state.status === 'starting' ||
   (state.status !== 'up' && state.since > 0 && Date.now() - state.since < 30_000);
 
+// ── Liveness probe ───────────────────────────────────────────
+// localtunnel can leave us "up" with nothing behind the URL. When that happens
+// loca.lt answers every request with `503 Tunnel Unavailable` while this module
+// still reports status 'up' — so ensureTunnel() never rebuilds, and the setup
+// link and the Jam QR point at a dead address for the rest of the session.
+//
+// Why it happens (localtunnel 2.0.2, lib/TunnelCluster.js): the 'close' handler
+// that emits 'dead' — the only thing that makes Tunnel re-open a slot — is
+// registered inside connLocal(), which runs on the remote socket's 'connect'
+// event. A socket that errors BEFORE it connects (ECONNRESET / ETIMEDOUT /
+// EHOSTUNREACH — routine on a Pi that boots ahead of its network, and on loca.lt
+// under load) is simply end()ed: no 'dead', so no replacement, and no 'error'
+// re-emitted to us either unless it was ECONNREFUSED. Lose every slot that way
+// and the edge has no backend socket left for the subdomain — 503, silently,
+// for good.
+//
+// So don't trust 'up'. Ask the public URL end-to-end on an interval, and when it
+// stops answering, drop the tunnel so ensureTunnel() dials a fresh one.
+const PROBE_MS = Number(process.env.TUNNEL_PROBE_MS) || 60_000;
+const PROBE_FAILS = 2;      // one blip is a blip; two in a row is a dead tunnel
+let probeTimer = null;
+let probeFails = 0;
+
+function stopProbe() {
+  if (probeTimer) clearInterval(probeTimer);
+  probeTimer = null;
+  probeFails = 0;
+}
+
+async function probe() {
+  if (state.status !== 'up' || !state.url) return;
+  const url = state.url;
+  let alive = false;
+  try {
+    const r = await fetch(`${url}/api/health`, {
+      // Without this header loca.lt serves its browser interstitial instead of
+      // proxying, which would make a perfectly healthy tunnel look ambiguous.
+      headers: { 'bypass-tunnel-reminder': 'true', 'user-agent': 'ramtech-tunnel-probe' },
+      signal: AbortSignal.timeout(15_000),
+    });
+    // 503 is the edge saying "I have no client sockets for this subdomain" —
+    // precisely the state this probe exists to catch. Anything our own server
+    // answered, even an error, proves the path end to end.
+    alive = r.status !== 503;
+  } catch { alive = false; }
+
+  if (state.url !== url || state.status !== 'up') return;   // rebuilt under us
+  if (alive) { probeFails = 0; return; }
+  if (++probeFails < PROBE_FAILS) return;
+
+  console.warn(`  ⚠  public link ${url} stopped answering (503 — localtunnel died behind it); rebuilding`);
+  stopProbe();
+  try { tunnelInstance?.close(); } catch {}
+  tunnelInstance = null;
+  state.url = null;
+  state.error = 'tunnel stopped answering — reconnecting';
+  state.attempts = 0;      // a fresh start, not the tail of a failing retry chain
+  state.retryAt = 0;
+  state.status = 'off';    // 'off' => ensureTunnel() dials a new one on the next poll
+}
+
+function startProbe() {
+  stopProbe();
+  probeTimer = setInterval(() => { probe().catch(() => {}); }, PROBE_MS);
+  probeTimer.unref?.();    // never hold the process open on this alone
+}
+
 function adopt(tunnel) {
   if (tunnelInstance && tunnelInstance !== tunnel) {
     try { tunnelInstance.close(); } catch {}
@@ -61,10 +128,12 @@ function adopt(tunnel) {
   state.attempts = 0;
   state.retryAt = 0;
   console.log(`      Public link: ${state.url} (setup + Jam QR, via localtunnel:443, no SSH)`);
+  startProbe();   // 'up' is a claim; keep checking that it is still true
 
   tunnel.on('error', (err) => {
     console.warn(`  ⚠  localtunnel error: ${explain(err)}`);
     if (tunnelInstance === tunnel) {
+      stopProbe();
       state.error = explain(err);
       state.status = 'off';   // 'off' => ensureTunnel() reconnects on the next poll
       state.url = null;
@@ -74,6 +143,7 @@ function adopt(tunnel) {
 
   tunnel.on('close', () => {
     if (tunnelInstance === tunnel) {
+      stopProbe();
       state.status = 'off';
       state.url = null;
       tunnelInstance = null;
@@ -147,6 +217,7 @@ export async function startTunnel(port) {
 }
 
 export function stopTunnel() {
+  stopProbe();
   try {
     tunnelInstance?.close();
   } catch {}
