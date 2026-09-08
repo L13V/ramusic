@@ -133,6 +133,15 @@ EOF
 fi
 printf '%s\n' "$VERSION" > /etc/ramtech-version
 
+# ── 4b. Clock floor ──────────────────────────────────────────
+# systemd will not let the system clock read earlier than the mtime of this
+# file, so seeding it here means a device with a dead RTC boots believing it is
+# (at worst) image build time rather than 1970 — enough for every certificate
+# on the internet to validate before NTP has even been reached.
+install -d -m 0755 /var/lib/systemd/timesync
+: > /var/lib/systemd/timesync/clock
+systemctl enable systemd-timesyncd
+
 # ── 5. Services ──────────────────────────────────────────────
 # 0644, not a plain cp: a Windows checkout hands these over as 0755 and systemd
 # warns about every one of them at boot.

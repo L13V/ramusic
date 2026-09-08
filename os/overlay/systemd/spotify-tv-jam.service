@@ -1,7 +1,10 @@
 [Unit]
 Description=RAMTECH Spotify TV Jam server
-After=network-online.target
-Wants=network-online.target
+After=network-online.target systemd-timesyncd.service
+Wants=network-online.target systemd-timesyncd.service
+# Start after the clock has been floored/corrected: a TLS handshake made
+# with a 1970 clock fails as CERT_NOT_YET_VALID and looks like a DoH or
+# tunnel outage.
 
 [Service]
 Type=simple

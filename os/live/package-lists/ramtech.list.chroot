@@ -12,6 +12,12 @@ va-driver-all
 
 # Networking (the admin UI drives nmcli)
 network-manager
+# Clock. A live boot takes its time from the RTC, and on an OPS module with a
+# flat CMOS cell that can be years behind — which fails every TLS handshake
+# with CERT_NOT_YET_VALID and so takes out DoH, the localtunnel link and
+# Spotify auth together. timesyncd both floors the clock at image build time
+# and corrects it from NTP once the network is up.
+systemd-timesyncd
 wireless-tools
 wpasupplicant
 avahi-daemon

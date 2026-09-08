@@ -83,7 +83,7 @@ function describeTlsError(err) {
   const msg = (deepest && deepest.message) || (err && err.message) || String(err);
   switch (code) {
     case 'CERT_NOT_YET_VALID':
-      return `The upstream's certificate is "not yet valid", which almost always means this device's clock is behind. Let NTP sync (or set the date) and DoH will come up on its own. [${code}]`;
+      return `The upstream's certificate is "not yet valid", which almost always means this device's clock is behind — it currently reads ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC. Let NTP sync (or set the date) and DoH will come up on its own. [${code}]`;
     case 'CERT_HAS_EXPIRED':
       return `The upstream's certificate reads as expired — usually this device's clock being wrong rather than a real expiry. Check the system date. [${code}]`;
     case 'SELF_SIGNED_CERT_IN_CHAIN':
@@ -105,6 +105,30 @@ function describeTlsError(err) {
   }
 }
 
+// The providers the admin UI offers, each with the addresses its certificate
+// covers. Dialling one of these by IP is what keeps DoH from depending on the
+// DNS it is supposed to be replacing — without it, selecting Cloudflare or
+// Google asked the system resolver to look up the resolver, and once
+// /etc/resolv.conf points at our own proxy that is a deadlock.
+const PROVIDERS = {
+  'dns.quad9.com':      { ips: ['9.9.9.9', '149.112.112.112'], sni: 'dns.quad9.net' },
+  'dns.quad9.net':      { ips: ['9.9.9.9', '149.112.112.112'], sni: 'dns.quad9.net' },
+  'cloudflare-dns.com': { ips: ['1.1.1.1', '1.0.0.1'],         sni: 'cloudflare-dns.com' },
+  'one.one.one.one':    { ips: ['1.1.1.1', '1.0.0.1'],         sni: 'cloudflare-dns.com' },
+  'dns.google':         { ips: ['8.8.8.8', '8.8.4.4'],         sni: 'dns.google' },
+};
+
+function providerFor(upstream) {
+  try { return PROVIDERS[new URL(upstream).hostname] || null; } catch { return null; }
+}
+
+/** The IP a saved upstream should be dialled on, for stamping into dns.json
+ *  when the provider changes. Null when we don't know the provider. */
+export function defaultBootstrapFor(upstream) {
+  const p = providerFor(upstream);
+  return p ? p.ips[0] : null;
+}
+
 // ── HTTP/2 DoH Session ─────────────────────────────────────────
 function getHttp2Session() {
   const cfg = getConfig();
@@ -113,14 +137,20 @@ function getHttp2Session() {
 
   try {
     const u = new URL(cfg.upstream);
-    if (u.hostname === 'dns.quad9.com' || u.hostname === 'dns.quad9.net') {
-      targetHost = cfg.bootstrapIp || '9.9.9.9';
-      servername = 'dns.quad9.net';
+    const provider = PROVIDERS[u.hostname];
+    if (provider) {
+      // A bootstrap IP left over from the previous provider is not a bootstrap
+      // for this one — 9.9.9.9 does not serve cloudflare-dns.com. Honour the
+      // configured IP only when it is one of this provider's own.
+      targetHost = provider.ips.includes(cfg.bootstrapIp) ? cfg.bootstrapIp : provider.ips[0];
+      servername = provider.sni;
     } else if (/^\d+\.\d+\.\d+\.\d+$/.test(u.hostname)) {
       targetHost = u.hostname;
       servername = undefined;
     } else {
-      targetHost = u.hostname;
+      // Unknown provider: a bootstrap IP is optional, but when one is given it
+      // is the whole point — dial it and verify the cert against the hostname.
+      targetHost = cfg.bootstrapIp || u.hostname;
       servername = u.hostname;
     }
   } catch {}
@@ -530,7 +560,14 @@ function validateSettings(patch) {
 }
 
 export async function updateSettings(patch) {
-  const updated = saveConfig(validateSettings(patch));
+  const clean = validateSettings(patch);
+  // Switching provider from the UI carries no bootstrap IP, so stamp the new
+  // provider's own address in rather than leaving the previous one behind.
+  if (clean.upstream !== undefined && clean.bootstrapIp === undefined) {
+    const ip = defaultBootstrapFor(clean.upstream);
+    if (ip) clean.bootstrapIp = ip;
+  }
+  const updated = saveConfig(clean);
   if (updated.enabled) {
     if (!udpServer) startDnsProxy();
   } else {

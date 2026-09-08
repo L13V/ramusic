@@ -22,6 +22,22 @@ const state = {
 let tunnelInstance = null;
 let inFlight = false;
 
+/** loca.lt is reached over TLS, so a device whose clock is behind fails the
+ *  handshake and the raw error ("certificate is not yet valid") reads like a
+ *  problem with the tunnel service. Name the real cause; it is the same one
+ *  that takes DoH down, and it clears itself once the clock is right. */
+function explain(err) {
+  const chain = [];
+  for (let e = err, guard = 0; e && guard < 8; e = e.cause, guard++) chain.push(e);
+  const code = chain.map((e) => e && e.code).find(Boolean);
+  const msg = (err && err.message) || String(err);
+  if (code === 'CERT_NOT_YET_VALID' || code === 'CERT_HAS_EXPIRED') {
+    const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
+    return `this device's clock is wrong — it reads ${now} UTC, so the TLS certificate does not validate [${code}]`;
+  }
+  return code ? `${msg} [${code}]` : msg;
+}
+
 export const tunnelState = () => ({ ...state });
 
 // A failed attempt must never be terminal: the Pi often boots before the network
@@ -47,9 +63,9 @@ function adopt(tunnel) {
   console.log(`      Public link: ${state.url} (setup + Jam QR, via localtunnel:443, no SSH)`);
 
   tunnel.on('error', (err) => {
-    console.warn(`  ⚠  localtunnel error: ${err.message}`);
+    console.warn(`  ⚠  localtunnel error: ${explain(err)}`);
     if (tunnelInstance === tunnel) {
-      state.error = err.message;
+      state.error = explain(err);
       state.status = 'off';   // 'off' => ensureTunnel() reconnects on the next poll
       state.url = null;
       tunnelInstance = null;
@@ -119,9 +135,9 @@ export async function startTunnel(port) {
       } catch (err) {
         clearTimeout(timer);
         state.status = 'error';
-        state.error = err.message;
+        state.error = explain(err);
         state.retryAt = Date.now() + backoffMs();
-        console.warn(`  ⚠  localtunnel failed to start: ${err.message} (retrying in ${Math.round(backoffMs() / 1000)}s)`);
+        console.warn(`  ⚠  localtunnel failed to start: ${state.error} (retrying in ${Math.round(backoffMs() / 1000)}s)`);
         finish(null);
       } finally {
         inFlight = false;
