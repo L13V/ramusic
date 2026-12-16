@@ -267,7 +267,13 @@ export async function startRemote({ startUrl, onCapture, isOauthDone, wantSpDc =
       '--no-default-browser-check',
       // Look like an ordinary browser so reCAPTCHA doesn't keep challenging.
       '--disable-blink-features=AutomationControlled',
-      '--disable-features=Translate,MediaRouter',
+      // Windows stops painting a window that other windows cover (native
+      // occlusion), which silently freezes the screencast the phone watches —
+      // the kiosk TV window covers this one by design. Keep it painting.
+      '--disable-features=Translate,MediaRouter,CalculateNativeWinOcclusion',
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
       '--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
       `--window-size=${VW},${VH}`,
     ];
@@ -361,8 +367,13 @@ export async function startRemote({ startUrl, onCapture, isOauthDone, wantSpDc =
 
   // Screencast stream: hardware-accelerated 30-60 FPS JPEG push directly from the compositor.
   let screencastActive = false;
+  // When the last screencast frame arrived. The compositor only pushes frames
+  // while it paints, and a hidden/occluded window (Windows) can stop painting
+  // with no error, so a stream that started fine can still go quiet.
+  let lastCastAt = 0;
   conn.on('Page.screencastFrame', (params) => {
     screencastActive = true;
+    lastCastAt = Date.now();
     conn.send('Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
     if (session && session.conn === conn && params.data) {
       session.frame = params.data;
@@ -399,7 +410,11 @@ export async function startRemote({ startUrl, onCapture, isOauthDone, wantSpDc =
   (async () => {
     let tick = 0;
     while (session && session.conn === conn) {
-      if (!screencastActive) {
+      // Poll screenshots if the screencast never started OR has stalled.
+      // captureScreenshot still renders a hidden page, so the phone keeps a
+      // live picture either way; identical shots are dropped below.
+      const stalled = !screencastActive || Date.now() - lastCastAt > 1000;
+      if (stalled) {
         try {
           const r = await conn.send('Page.captureScreenshot', { format: 'jpeg', quality: 80 });
           if (r?.data && session && session.conn === conn) {
@@ -422,7 +437,7 @@ export async function startRemote({ startUrl, onCapture, isOauthDone, wantSpDc =
       if ((++tick % 15) === 0) await refreshViewport();
 
       await new Promise((resolve) => {
-        const to = setTimeout(() => { nextWake = null; resolve(); }, screencastActive ? 500 : 150);
+        const to = setTimeout(() => { nextWake = null; resolve(); }, stalled ? 250 : 500);
         nextWake = () => { clearTimeout(to); resolve(); };
       });
     }
