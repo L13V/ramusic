@@ -70,6 +70,11 @@ reconnect, disconnect, or add the Jam cookie.
 > that's fine, setup is a one-time thing. Set `TUNNEL=false` in `.env` to
 > disable tunnels entirely.
 >
+> **Fixed address (optional):** set `CLOUDFLARE_TUNNEL_TOKEN` in `app/.env` to use
+> your own named Cloudflare tunnel instead. It needs `cloudflared` installed and a
+> public hostname on the tunnel pointing at `http://localhost:3000`. The redirect
+> URI then never changes, and loca.lt is used only while Cloudflare is not answering.
+>
 > **The tunnel stays up for the whole session** — it is not just a setup
 > device. It is the address the Jam QR points at, which is what lets a guest
 > scan from mobile data instead of having to be on your Wi-Fi. So treat the
@@ -147,6 +152,16 @@ CLOCK_24H=false           # true for 24-hour time
 COUNTDOWN_DATE=2026-12-31 # optional; /setup value wins
 COUNTDOWN_LABEL=New Year
 ```
+
+**FRC countdowns:** set your team number in `/setup` for a column with Kickoff, the
+Impact and Leadership Award deadlines, the end of build season, your events and
+Championship. Season dates come from FIRST's public calendar; your events need a
+free Blue Alliance Read API key (`TBA_API_KEY`, or paste it in `/setup`). Add your
+own dates there too, one per line.
+
+**Picture check:** album art and Jam avatars stay blurred until an on-device model
+(`public/safe-images.js`) has checked them for nudity. Nothing is uploaded. It makes
+mistakes both ways, so treat it as a filter and not a guarantee.
 Weather uses Open-Meteo — free, no API key.
 
 ---
@@ -238,6 +253,7 @@ it again (`JAM_PLAY_ON_GUEST=true` controls all of this).
 app/server.js       Express server + /api/state + setup/OAuth routes + server-side QR
 app/lib/auth.js     Sign-in flow (PKCE), token store (.data/auth.json), self-signed TLS
 app/lib/tunnel.js   localtunnel HTTPS reverse tunnel (public address on port 443 for setup + Jam QR)
+app/lib/cloudflared.js  Named Cloudflare tunnel (runs cloudflared, checks the address is live)
 app/lib/spotify.js  Web API (now playing, queue) + Jam session + join-URL builder
 app/lib/webtoken.js Mints the Jam web token via the logged-in browser (no TOTP forgery)
 app/lib/remote.js   Phone-driven remote Spotify sign-in (CDP screen-share) + browser finder

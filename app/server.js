@@ -17,6 +17,9 @@ import {
 import WebSocket, { WebSocketServer } from 'ws';
 if (!globalThis.WebSocket) globalThis.WebSocket = WebSocket;
 import { startTunnel, stopTunnel, tunnelState, tunnelPending } from './lib/tunnel.js';
+import { getCountdowns, parseExtraDates } from './lib/countdowns.js';
+import { tasksEnabled, getTasks, getSeasons, setTaskChecked } from './lib/tasks.js';
+import { INSTANCE_ID, cloudflareEnabled } from './lib/cloudflared.js';
 import { startRemote, stopRemote, getFrame, sendInput, remoteState, addRemoteSubscriber } from './lib/remote.js';
 import { getWebToken as prewarmWebToken } from './lib/webtoken.js';
 
@@ -42,7 +45,16 @@ const prefs = () => {
     weatherCity: s.weatherCity || env.WEATHER_CITY || '',
     countdownDate: s.countdownDate || env.COUNTDOWN_DATE || '',
     countdownLabel: s.countdownLabel || env.COUNTDOWN_LABEL || '',
+    tasksSeason: s.tasksSeason || env.TASKS_SEASON || '',
+    teamNumber: s.teamNumber || env.TEAM_NUMBER || '',
+    buildEnd: s.buildEnd || '',
+    extraDates: s.extraDates || '',
   };
+};
+const tbaKey = () => loadStore().tbaKey || env.TBA_API_KEY || '';
+const countdowns = (opts) => {
+  const p = prefs();
+  return getCountdowns({ team: p.teamNumber, tbaKey: tbaKey(), extra: p.extraDates, buildEnd: p.buildEnd }, opts);
 };
 
 // Client-facing config, shared by every /api/state response.
@@ -148,6 +160,7 @@ app.get('/api/state', async (_req, res) => {
       ...state,
       jam: { ...state.jam, qr },
       weather,
+      countdowns: await countdowns(),
       config: clientConfig(),
     });
   } catch (e) {
@@ -155,7 +168,21 @@ app.get('/api/state', async (_req, res) => {
   }
 });
 
-app.get('/api/health', (_req, res) => res.json({ ok: true, ts: Date.now() }));
+app.get('/api/health', (_req, res) => res.json({ ok: true, ts: Date.now(), instance: INSTANCE_ID }));
+
+// ── Task board panel ──
+// TV/LAN only, both ways: the list is the team's, and the dashboard page itself
+// is reachable by anyone through the public tunnel.
+app.get('/api/tasks', requireLocal, async (_req, res) => {
+  if (!tasksEnabled(env)) return res.json({ ok: true, enabled: false });
+  res.json({ ok: true, enabled: true, ...(await getTasks(env, prefs().tasksSeason)) });
+});
+app.post('/api/tasks/:id', requireLocal, (req, res) => {
+  if (!tasksEnabled(env)) return res.status(404).json({ ok: false });
+  if (typeof req.body?.done !== 'boolean') return res.status(400).json({ ok: false, error: 'done must be true or false' });
+  const error = setTaskChecked(req.params.id, req.body.done);
+  res.status(error ? 409 : 200).json({ ok: !error, error });
+});
 
 // ─────────────────────────────────────────────────────────────
 //  Web Playback SDK support (the TV becomes a Spotify Connect device)
@@ -641,6 +668,8 @@ app.get('/api/setup/status', async (req, res) => {
     httpsUp,
     tunnel: t,
     prefs: prefs(),
+    hasTbaKey: !!tbaKey(),
+    tasksEnabled: tasksEnabled(env),
     locked: !setupUnlocked(req), // client must enter the TV code before changes
   });
 });
@@ -655,11 +684,33 @@ app.post('/api/setup/creds', requireSetupAuth, (req, res) => {
   res.json({ ok: true });
 });
 
-// Dashboard preferences (weather city, countdown). Empty string clears the
+app.get('/api/setup/seasons', requireSetupAuth, async (_req, res) => {
+  if (!tasksEnabled(env)) return res.status(404).json({ ok: false });
+  try { res.json({ ok: true, ...(await getSeasons(env)) }); }
+  catch (e) { res.status(502).json({ ok: false, error: e.message }); }
+});
+
+// Dashboard preferences (weather city, countdown, task season, FRC team). Empty string clears the
 // saved value (saveStore drops empty keys), falling back to .env.
-app.post('/api/setup/prefs', requireSetupAuth, (req, res) => {
-  const { weatherCity, countdownDate, countdownLabel } = req.body || {};
+app.post('/api/setup/prefs', requireSetupAuth, async (req, res) => {
+  const { weatherCity, countdownDate, countdownLabel, tasksSeason, teamNumber, buildEnd, extraDates, tbaKey: newTbaKey } = req.body || {};
   const patch = {};
+  if (tasksSeason !== undefined) patch.tasksSeason = String(tasksSeason).trim();
+  if (teamNumber !== undefined) {
+    const n = String(teamNumber).trim();
+    if (n && !/^[1-9]\d{0,4}$/.test(n)) return res.status(400).json({ ok: false, error: 'Team number must be 1 to 5 digits.' });
+    patch.teamNumber = n;
+  }
+  if (buildEnd !== undefined) {
+    const d = String(buildEnd).trim();
+    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return res.status(400).json({ ok: false, error: 'Build season end must be a date.' });
+    patch.buildEnd = d;
+  }
+  if (extraDates !== undefined) {
+    try { parseExtraDates(extraDates); } catch (e) { return res.status(400).json({ ok: false, error: e.message }); }
+    patch.extraDates = String(extraDates).trim().slice(0, 4000);
+  }
+  if (newTbaKey) patch.tbaKey = String(newTbaKey).trim();   // never sent back, so blank means unchanged
   if (weatherCity !== undefined) patch.weatherCity = String(weatherCity).trim();
   if (countdownDate !== undefined) {
     const d = String(countdownDate).trim();
@@ -670,7 +721,9 @@ app.post('/api/setup/prefs', requireSetupAuth, (req, res) => {
   }
   if (countdownLabel !== undefined) patch.countdownLabel = String(countdownLabel).trim();
   saveStore(patch);
-  res.json({ ok: true, prefs: prefs() });
+  // Look the team up now, so a wrong number or key is reported here
+  const c = await countdowns({ wait: true });
+  res.json({ ok: true, prefs: prefs(), countdowns: { ...c, items: undefined, count: c.items.length, hasKey: !!tbaKey() } });
 });
 
 app.post('/api/setup/disconnect', requireSetupAuth, (_req, res) => {
@@ -828,7 +881,9 @@ const httpServer = app.listen(PORT, async () => {
   // Keep a public tunnel up the whole session — it's the address the Jam QR uses
   // so phones can scan it from anywhere (not just the local network).
   if (tunnelEnabled() && !isDemo()) {
-    console.log('      Opening a public localtunnel on port 443 (used for setup + the Jam QR)…');
+    console.log(cloudflareEnabled()
+      ? '      Opening your Cloudflare tunnel (loca.lt is the fallback)…'
+      : '      Opening a public localtunnel on port 443 (used for setup + the Jam QR)…');
     ensureTunnel();
   }
   console.log('');

@@ -152,14 +152,14 @@
   function setStatus(s) {
     const el = $('tv-device'); if (!el) return;
     const map = {
-      ready: 'This TV is a Spotify device',
+      ready: '',            // working normally needs no label
       offline: '',
       reauth: 'Reconnect Spotify to play here',
       premium: 'Premium needed to play here',
-      unsupported: '',
+      unsupported: 'No sound here: open in Chrome to play',
     };
     el.textContent = map[s] || '';
-    el.style.display = el.textContent ? 'flex' : 'none';
+    el.style.display = el.textContent ? 'block' : 'none';
   }
 
   document.addEventListener('click', async (e) => {

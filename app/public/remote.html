@@ -52,7 +52,7 @@ h1 .dot{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shad
     <div class="big">✅</div>
     <h2>Signed in</h2>
     <p>All set — the dashboard is connected and Jam is enabled. The TV switches over on its own.</p>
-    <a class="btn" href="/setup">Back to setup</a>
+    <a class="btn" href="/setup?done=1">Back to setup</a>
   </div>
 
 <script>
@@ -85,11 +85,15 @@ function sendInputEvent(input) {
 }
 
 function handleStatus(s) {
+  if (doneFlag) return;
   if (s.status === 'captured') {
     doneFlag = true;
     $('live').style.display = 'none';
     $('done').style.display = 'block';
-  } else if (!s.active && started) {
+    // Back to settings on our own. replace(), so the Back button doesn't return
+    // here and launch another sign-in.
+    setTimeout(() => location.replace('/setup?done=1'), 1200);
+  } else if (s.status === 'failed' || (!s.active && started)) {
     $('err').style.display = 'block';
     $('err').textContent = s.message || 'The sign-in window closed before finishing. Reload to try again, or paste sp_dc manually on setup.';
   } else if (s.message && ph.style.display !== 'none') {
@@ -145,15 +149,17 @@ function startHttpFallback() {
   if (fallbackStarted || doneFlag) return;
   fallbackStarted = true;
   pumpFramesHttp();
-  pollHttp();
 }
 
 async function start() {
   try {
-    connectWebSocket();
     const r = await api('/api/remote/start');
     if (!r.ok) throw new Error(r.error || 'could not start');
     started = true;
+    // Only now is there a session to subscribe to; a socket opened earlier was
+    // told 'idle' and never got a frame or the finish.
+    connectWebSocket();
+    pollHttp();
   } catch (e) {
     $('err').style.display = 'block';
     $('err').textContent = 'Could not open the sign-in window on the PC: ' + e.message + ' — you can still paste sp_dc manually on the setup page.';
@@ -227,11 +233,17 @@ box.addEventListener('input', () => {
 $('bksp').addEventListener('click', () => { sendInputEvent({ type: 'key', key: 'Backspace' }); });
 $('enter').addEventListener('click', () => { sendInputEvent({ type: 'key', key: 'Enter' }); box.value = ''; last = ''; });
 
-// HTTP status polling fallback
+// Always poll the status too: phones drop the socket when they lock or switch
+// apps (e.g. to fetch a login code), and that must not lose the finish.
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || !started || doneFlag) return;
+  try { handleStatus(await (await authGet('/api/remote/status', { cache: 'no-store' })).json()); } catch {}
+});
 async function pollHttp() {
   while (!doneFlag) {
     try {
       const r = await authGet('/api/remote/status', { cache: 'no-store' });
+      if (!r.ok) throw new Error('status ' + r.status);
       const s = await r.json();
       handleStatus(s);
       if (doneFlag || (!s.active && started)) break;

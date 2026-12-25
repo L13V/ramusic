@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "tv-jam",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "app", "start"],
+      "port": 3000
+    }
+  ]
+}

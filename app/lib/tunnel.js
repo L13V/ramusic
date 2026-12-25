@@ -1,5 +1,7 @@
 // lib/tunnel.js
-// localtunnel HTTPS reverse tunnel for the setup flow and Jam QR code.
+// Public HTTPS address for the setup flow and Jam QR code: a named Cloudflare
+// tunnel when CLOUDFLARE_TUNNEL_TOKEN is set (lib/cloudflared.js), otherwise,
+// and whenever that one isn't answering, localtunnel.
 //
 // Why: Spotify requires OAuth redirect URIs to be HTTPS. localtunnel provides
 // a public HTTPS URL on port 443 (e.g. https://<subdomain>.loca.lt) via pure
@@ -9,6 +11,7 @@
 // tunneling through firewalls, proxies, and networks where outbound SSH is blocked.
 
 import localtunnel from 'localtunnel';
+import { cloudflareEnabled, startCloudflared, stopCloudflared } from './cloudflared.js';
 
 const state = {
   url: null,
@@ -21,6 +24,31 @@ const state = {
 
 let tunnelInstance = null;
 let inFlight = false;
+
+// ── Named Cloudflare tunnel (preferred) ──────────────────────
+// It supervises itself; we only react to its address going live or dying. Give
+// it a head start so the QR doesn't show a loca.lt link and then swap.
+const CF_HEAD_START_MS = 15_000;
+let cfUrl = null;
+let cfStartedAt = 0;
+
+function cloudflareUp(url) {
+  cfUrl = url;
+  stopProbe();
+  const old = tunnelInstance;
+  tunnelInstance = null;   // cleared first so its 'close' handler is a no-op
+  try { old?.close(); } catch {}
+  Object.assign(state, { url, status: 'up', error: null, attempts: 0, retryAt: 0 });
+  console.log(`      Public link: ${url} (setup + Jam QR, via Cloudflare)`);
+}
+
+function cloudflareDown(reason) {
+  if (!cfUrl) return;
+  cfUrl = null;
+  console.warn('  ⚠  Cloudflare address went down; using loca.lt until it is back');
+  // 'off' => ensureTunnel() dials localtunnel on the next poll
+  Object.assign(state, { url: null, status: 'off', error: reason, attempts: 0, retryAt: 0 });
+}
 
 /** loca.lt is reached over TLS, so a device whose clock is behind fails the
  *  handshake and the raw error ("certificate is not yet valid") reads like a
@@ -118,6 +146,7 @@ function startProbe() {
 }
 
 function adopt(tunnel) {
+  if (cfUrl) { try { tunnel.close(); } catch {} return; }   // Cloudflare won the race
   if (tunnelInstance && tunnelInstance !== tunnel) {
     try { tunnelInstance.close(); } catch {}
   }
@@ -157,7 +186,13 @@ function adopt(tunnel) {
  * on every poll — it self-throttles and retries after a failure.
  */
 export async function startTunnel(port) {
+  if (cloudflareEnabled() && !cfStartedAt) {
+    cfStartedAt = Date.now();
+    state.since = cfStartedAt;
+    startCloudflared({ port: Number(port) || 3000, onUp: cloudflareUp, onDown: cloudflareDown });
+  }
   if (state.status === 'up') return state.url;
+  if (cfStartedAt && Date.now() - cfStartedAt < CF_HEAD_START_MS) return null;
   if (inFlight) return null;
   if (state.status === 'error' && Date.now() < state.retryAt) return null;
 
@@ -179,6 +214,7 @@ export async function startTunnel(port) {
     // kill the attempt. If it lands late, adopt() still promotes it and the next
     // /api/state poll swaps the QR over to the public link.
     const timer = setTimeout(() => {
+      if (cfUrl) return finish(cfUrl);
       state.status = 'error';
       state.error = `timed out after ${Math.round(timeoutMs / 1000)}s`;
       state.retryAt = Date.now() + backoffMs();
@@ -204,6 +240,7 @@ export async function startTunnel(port) {
         finish(state.url);
       } catch (err) {
         clearTimeout(timer);
+        if (cfUrl) return finish(cfUrl);
         state.status = 'error';
         state.error = explain(err);
         state.retryAt = Date.now() + backoffMs();
@@ -218,6 +255,9 @@ export async function startTunnel(port) {
 
 export function stopTunnel() {
   stopProbe();
+  stopCloudflared();
+  cfUrl = null;
+  cfStartedAt = 0;
   try {
     tunnelInstance?.close();
   } catch {}
@@ -232,6 +272,7 @@ export function stopTunnel() {
 
 // Clean up tunnel on process exit
 process.on('exit', () => {
+  stopCloudflared();
   try { tunnelInstance?.close(); } catch {}
 });
 // Close the tunnel on a signal, but do NOT exit here. This module is imported

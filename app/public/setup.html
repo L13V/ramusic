@@ -46,12 +46,12 @@ h1 .dot{width:10px;height:10px;border-radius:50%;background:var(--accent);box-sh
 .step a{color:var(--accent)}
 
 label{display:block;font-size:11px;font-weight:700;letter-spacing:.1em;color:var(--faint);margin:12px 0 6px;text-transform:uppercase}
-input{
+input,select,textarea{
   width:100%;background:#0b0d0f;border:1px solid var(--brd);border-radius:12px;
   color:var(--fg);font-size:15px;padding:12px 13px;outline:none;
   font-family:ui-monospace,Menlo,Consolas,monospace;
 }
-input:focus{border-color:var(--accent)}
+input:focus,select:focus,textarea:focus{border-color:var(--accent)}
 
 .uri{
   display:flex;align-items:center;gap:8px;background:#0b0d0f;border:1px solid var(--brd);
@@ -177,7 +177,23 @@ details[open] summary{margin-bottom:8px}
     <input id="countdownLabel" autocomplete="off" placeholder="e.g. Kickoff, Regionals" style="font-family:inherit"/>
     <label for="countdownDate">Countdown date</label>
     <input id="countdownDate" type="date"/>
-    <p class="hint" style="margin:8px 0 0">The TV shows "⏳ N days until &lt;label&gt;" under the clock, switches to a live timer in the last 48 hours, and hides itself the day after. Clear the date to remove it.</p>
+    <p class="hint" style="margin:8px 0 0">Shown in the countdowns column, or under the clock if that column is off. Clear the date to remove it.</p>
+    <div id="season-row" style="display:none">
+      <label for="tasksSeason">Task board season</label>
+      <select id="tasksSeason"><option value="">Active season</option></select>
+      <p class="hint" style="margin:8px 0 0" id="seasonHint">Only seasons that have tasks are listed.</p>
+    </div>
+    <label for="teamNumber">FRC team number</label>
+    <input id="teamNumber" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="e.g. 254" style="font-family:inherit"/>
+    <p class="hint" style="margin:8px 0 0">Counts down to Kickoff, the Impact and Leadership Award deadlines, the end of build season, your events and Championship.</p>
+    <label for="buildEnd">Build season ends</label>
+    <input id="buildEnd" type="date"/>
+    <p class="hint" style="margin:8px 0 0">Empty = the day before your first event.</p>
+    <label for="extraDates">More dates, one per line</label>
+    <textarea id="extraDates" rows="4" spellcheck="false" placeholder="2027-02-20 Practice match&#10;2027-01-30 CAD freeze"></textarea>
+    <label for="tbaKey">Blue Alliance key, for your team's events</label>
+    <input id="tbaKey" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="optional"/>
+    <p class="hint" style="margin:8px 0 0">Free: sign in at <a href="https://www.thebluealliance.com/account" target="_blank" rel="noopener">thebluealliance.com/account</a> and add a <b>Read API Key</b>.</p>
     <button class="btn ghost" id="savePrefs">Save preferences</button>
     <div class="save-note" id="prefsNote"></div>
   </div>
@@ -252,6 +268,7 @@ async function refresh(first) {
     }
   }
   if (first && s.hasClientId) $('clientId').placeholder = 'saved (' + s.clientIdPreview + ')';
+  if (s.hasTbaKey) $('tbaKey').placeholder = 'saved ✓';
   if (first && s.hasSpDc) $('spDc').placeholder = 'saved ✓';
   // Prefill preferences once (not on every poll — the user may be mid-typing).
   if (!prefsFilled && s.prefs) {
@@ -259,9 +276,29 @@ async function refresh(first) {
     $('weatherCity').value = s.prefs.weatherCity || '';
     $('countdownLabel').value = s.prefs.countdownLabel || '';
     $('countdownDate').value = s.prefs.countdownDate || '';
+    $('teamNumber').value = s.prefs.teamNumber || '';
+    $('buildEnd').value = s.prefs.buildEnd || '';
+    $('extraDates').value = s.prefs.extraDates || '';
+    if (s.tasksEnabled) loadSeasons(s.prefs.tasksSeason || '');
   }
 }
 let prefsFilled = false;
+async function loadSeasons(current) {
+  const sel = $('tasksSeason');
+  $('season-row').style.display = 'block';
+  const add = (value, label) => sel.add(new Option(label, value));
+  try {
+    const r = await fetch('/api/setup/seasons', { cache: 'no-store', headers: authHeaders() });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error);
+    sel.options[0].text = `Active season (now ${j.active})`;
+    for (const s of j.seasons) add(s.id, `${s.label}: ${s.tasks} task${s.tasks === 1 ? '' : 's'}`);
+    add('all', `All seasons: ${j.total} tasks`);
+  } catch { $('seasonHint').textContent = "Couldn't load the seasons from the task board."; }
+  if (current && ![...sel.options].some((o) => o.value === current)) add(current, current);
+  sel.value = current;
+  sel.dataset.ready = '1';
+}
 function setDone(stepId, badgeId, done) {
   $(stepId).classList.toggle('done', !!done);
   $(badgeId).textContent = done ? '✓' : badgeId.slice(1);
@@ -337,9 +374,21 @@ $('savePrefs').addEventListener('click', async () => {
     weatherCity: $('weatherCity').value.trim(),
     countdownLabel: $('countdownLabel').value.trim(),
     countdownDate: $('countdownDate').value.trim(),
+    teamNumber: $('teamNumber').value.trim(),
+    buildEnd: $('buildEnd').value.trim(),
+    extraDates: $('extraDates').value.trim(),
+    tbaKey: $('tbaKey').value.trim(),
+    ...($('tasksSeason').dataset.ready ? { tasksSeason: $('tasksSeason').value } : {}),
   });
-  $('prefsNote').textContent = j.ok ? '✓ Saved — the TV updates on its next refresh' : (j.error || 'Save failed');
-  if (j.ok) setTimeout(() => ($('prefsNote').textContent = ''), 2500);
+  const c = j.countdowns;
+  let note = j.ok ? '✓ Saved. The TV updates on its next refresh.' : (j.error || 'Save failed');
+  if (j.ok && c?.enabled) {
+    if (c.error) note = `Saved, but dates didn't fully load: ${c.error}`;
+    else if (c.hasKey) note += ` Team ${c.team}${c.teamName ? ' (' + c.teamName + ')' : ''}: ${c.teamEvents} event${c.teamEvents === 1 ? '' : 's'} found.`;
+    else note += ' Add a Blue Alliance key to include your own events.';
+  }
+  $('prefsNote').textContent = note;
+  if (j.ok) $('tbaKey').value = '';
 });
 
 $('disconnect').addEventListener('click', async () => {

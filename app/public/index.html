@@ -33,72 +33,84 @@
         <img id="brand-logo" class="brand-logo" src="/ramtech-logo.png" alt="RAMTECH"
              onerror="this.style.display='none';document.getElementById('brand-text').style.display='inline-flex'"/>
         <span id="brand-text" class="brand-text"><span class="dot"></span> RAMTECH</span>
-        <span id="tv-device" class="tv-device" style="display:none"></span>
       </div>
-      <div class="weather" id="weather">
-        <div class="w-ic" id="w-ic">🌡️</div>
-        <div class="w-main">
-          <div id="w-temp">--°</div>
-          <div id="w-meta">—</div>
-        </div>
+      <div class="weather" id="weather" hidden>
+        <div id="w-ic"></div>
+        <div id="w-temp"></div>
+        <div id="w-meta"></div>
+        <div id="w-hours"></div>
       </div>
     </header>
 
-    <!-- ── Main: now playing + queue ── -->
+    <!-- ── Three columns: countdowns, tasks, up next. The first two hide when not set up ── -->
     <main id="main">
-      <section id="now">
+      <!-- countdowns.js -->
+      <section id="countdowns" class="pane" hidden>
+        <div class="q-head">COUNTDOWNS <span id="cd-team"></span></div>
+        <ul id="cd-list" class="scroll"></ul>
+      </section>
+
+      <!-- tasks.js -->
+      <section id="tasks-wrap" class="pane" hidden>
+        <div class="q-head">TASKS <span id="tk-season"></span><b id="tk-count"></b></div>
+        <div id="tk-bar"><div id="tk-fill"></div></div>
+        <ul id="tasks" class="scroll"></ul>
+        <div id="tk-note"></div>
+      </section>
+
+      <div id="side">
+        <section id="queue-wrap" class="pane">
+          <div class="q-head">UP NEXT <span id="q-count"></span></div>
+          <ul id="queue" class="scroll"></ul>
+          <div id="queue-empty" class="q-empty">Queue is empty. Scan the QR to add a song</div>
+        </section>
+        <section id="jam" class="pane">
+          <div id="qr-box">
+            <img id="qr" alt="Scan to join the Jam" />
+            <div id="qr-empty">No active Jam</div>
+          </div>
+          <div id="jam-info">
+            <div class="jam-title">SCAN TO JOIN THE JAM</div>
+            <div class="jam-sub" id="jam-sub">Add songs to the queue from your phone</div>
+            <div id="members"></div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- ── Music dock: everything you touch for the music, along the bottom edge ── -->
+    <footer id="dock">
+      <div id="scrub"><div id="scrub-fill"></div></div>
+      <div id="now">
         <div id="art-wrap">
           <img id="art" alt="" />
           <div id="art-empty" class="empty-art">♪</div>
         </div>
         <div id="now-info">
-          <div class="eyebrow" id="now-status">NOW PLAYING</div>
+          <div class="eyebrow"><span id="now-status">NOW PLAYING</span> <span id="times"><span id="t-cur">0:00</span> / <span id="t-dur">0:00</span></span></div>
           <h1 id="track">Nothing playing</h1>
           <h2 id="artist">Start the music on Spotify</h2>
-          <div id="scrub"><div id="scrub-fill"></div></div>
-          <div id="times"><span id="t-cur">0:00</span><span id="t-dur">0:00</span></div>
-          <!-- Touch transport controls (Promethean/any touchscreen or mouse),
-               with the volume strip riding in the same row, right of the buttons -->
-          <div id="controls" class="controls">
-            <button class="ctl" id="ctl-prev" aria-label="Previous">
-              <svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9.5 12z"/></svg>
-            </button>
-            <button class="ctl ctl-main" id="ctl-play" aria-label="Play or pause">
-              <svg id="ic-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
-              <svg id="ic-pause" viewBox="0 0 24 24" style="display:none"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
-            </button>
-            <button class="ctl" id="ctl-next" aria-label="Skip">
-              <svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l10.5-7z"/></svg>
-            </button>
-            <div id="vol" class="vol" hidden>
-              <button class="vol-btn" id="vol-down" aria-label="Volume down">‹</button>
-              <span class="vol-ic">🔊</span>
-              <input id="vol-range" class="vol-range" type="range" min="0" max="100" value="80" aria-label="Volume"/>
-              <button class="vol-btn" id="vol-up" aria-label="Volume up">›</button>
-              <span class="vol-val" id="vol-val">80%</span>
-            </div>
-          </div>
           <div id="now-added" class="added"></div>
+          <div id="tv-device" class="tv-device" style="display:none"></div>
         </div>
-      </section>
-
-      <section id="queue-wrap">
-        <div class="q-head">UP NEXT <span id="q-count"></span></div>
-        <ul id="queue"></ul>
-        <div id="queue-empty" class="q-empty">Queue is empty — scan the QR below to add a song</div>
-      </section>
-    </main>
-
-    <!-- ── Footer: Jam QR + members ── -->
-    <footer id="jam">
-      <div id="qr-box">
-        <img id="qr" alt="Scan to join the Jam" />
-        <div id="qr-empty">No active Jam</div>
       </div>
-      <div id="jam-info">
-        <div class="jam-title">SCAN TO JOIN THE JAM</div>
-        <div class="jam-sub" id="jam-sub">Add songs to the queue from your phone</div>
-        <div id="members"></div>
+      <div id="controls" class="controls">
+        <button class="ctl" id="ctl-prev" aria-label="Previous">
+          <svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9.5 12z"/></svg>
+        </button>
+        <button class="ctl ctl-main" id="ctl-play" aria-label="Play or pause">
+          <svg id="ic-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          <svg id="ic-pause" viewBox="0 0 24 24" style="display:none"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+        </button>
+        <button class="ctl" id="ctl-next" aria-label="Skip">
+          <svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l10.5-7z"/></svg>
+        </button>
+      </div>
+      <div id="vol" class="vol" hidden>
+        <button class="ctl" id="vol-down" aria-label="Volume down"><svg viewBox="0 0 24 24"><path d="M5 11h14v2H5z"/></svg></button>
+        <input id="vol-range" class="vol-range" type="range" min="0" max="100" value="80" aria-label="Volume"/>
+        <button class="ctl" id="vol-up" aria-label="Volume up"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></button>
+        <span class="vol-val" id="vol-val">80%</span>
       </div>
     </footer>
   </div>
@@ -135,5 +147,8 @@
   <div id="err"></div>
   <script src="app.js"></script>
   <script src="player.js"></script>
+  <script src="safe-images.js"></script>
+  <script src="tasks.js"></script>
+  <script src="countdowns.js"></script>
 </body>
 </html>

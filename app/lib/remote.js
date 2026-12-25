@@ -141,10 +141,15 @@ function cdp(wsUrl) {
 // ── single active session ──
 let session = null; // { child, conn, browserConn, frame, frameBuffer, seq, frames, meta, subscribers: Set, status, message, onCapture, triggerCapture }
 
+// How the last session finished: { status: 'captured' | 'failed', message }.
+// The session itself is torn down moments after sign-in, and a phone that was
+// asleep or in another app right then would otherwise only ever see 'idle'.
+let lastOutcome = null;
+
 export const remoteState = () => ({
   active: !!session,
-  status: session?.status || 'idle',
-  message: session?.message || '',
+  status: session?.status || lastOutcome?.status || 'idle',
+  message: session?.message || lastOutcome?.message || '',
   frames: session?.frames || 0,
   seq: session?.seq || 0,
 });
@@ -253,6 +258,7 @@ async function browserTarget(port, deadline) {
  */
 export async function startRemote({ startUrl, onCapture, isOauthDone, wantSpDc = true, maxMs = 5 * 60_000 } = {}) {
   await stopRemote(); // one at a time
+  lastOutcome = null;
   const browser = findBrowser();
   if (!browser) throw new Error('No Chrome/Edge found on this PC.');
   mkdirSync(PROFILE_DIR, { recursive: true });
@@ -467,9 +473,11 @@ export async function startRemote({ startUrl, onCapture, isOauthDone, wantSpDc =
       const timedOut = Date.now() > hardDeadline;
 
       if ((oauthOk && spOk) || timedOut) {
-        setSessionStatus('captured', !oauthOk ? 'Timed out before sign-in finished.'
-          : (wantSpDc && !gotSpDc) ? 'Signed in (Jam cookie not found — optional).'
-          : 'Signed in — all set.');
+        lastOutcome = oauthOk
+          ? { status: 'captured', message: (wantSpDc && !gotSpDc)
+            ? 'Signed in (Jam cookie not found — optional).' : 'Signed in — all set.' }
+          : { status: 'failed', message: 'Timed out before sign-in finished. Reload to try again.' };
+        setSessionStatus(lastOutcome.status, lastOutcome.message);
         await sleep(600);
         await stopRemote();
         return;

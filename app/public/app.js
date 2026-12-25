@@ -24,7 +24,8 @@ tickClock();
 function tickCountdown(now) {
   const el = $('countdown');
   const raw = cfg.countdown?.date;
-  if (!raw) { el.hidden = true; return; }
+  // With the countdowns pane on, this date is shown there instead
+  if (!raw || !$('countdowns').hidden) { el.hidden = true; return; }
   // A bare YYYY-MM-DD parses as UTC midnight — pin it to LOCAL midnight so the
   // countdown flips at 12am on the TV, not at some UTC offset.
   const target = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(raw + 'T00:00:00') : new Date(raw);
@@ -60,11 +61,36 @@ const initials = (name) => escapeHtml((name || '?').trim().slice(0, 1).toUpperCa
 // a third-party URL would otherwise close the attribute and start a new one.
 const attr = (url) => escapeHtml(String(url || ''));
 
+// Weather icons, drawn so they look the same on every machine (emoji don't)
+const W_CLOUD = 'M7 18.5a4 4 0 0 1-.4-7.98 5.5 5.5 0 0 1 10.6-1.3A4.7 4.7 0 0 1 17 18.5z';
+const W_RAIN_CLOUD = 'M7 15a4 4 0 0 1-.4-7.98 5.5 5.5 0 0 1 10.6-1.3A4.7 4.7 0 0 1 17 15z';
+const W_SUN = '<circle cx="12" cy="12" r="4.6" fill="#ffc83d"/><path stroke="#ffc83d" stroke-width="2" stroke-linecap="round" d="M12 2v2.4M12 19.6V22M2 12h2.4M19.6 12H22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7"/>';
+const W_MOON = '<path fill="#e6e9f5" d="M20 14.3A8.5 8.5 0 0 1 9.7 4a8.5 8.5 0 1 0 10.3 10.3z"/>';
+function weatherIcon(kind, night) {
+  const orb = night ? W_MOON : W_SUN;
+  const cloud = `<path fill="#dfe5ec" d="${W_CLOUD}"/>`, wet = `<path fill="#c3ccd6" d="${W_RAIN_CLOUD}"/>`;
+  const line = (c, d) => `<path stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" d="${d}"/>`;
+  const art = {
+    clear: orb,
+    partly: `<g transform="translate(8.5 -.5) scale(.62)">${orb}</g><g transform="translate(-.5 3.5) scale(.92)">${cloud}</g>`,
+    cloud,
+    fog: line('#c3ccd6', 'M4 8h13M7 12h13M4 16h13'),
+    rain: wet + line('#5db4ff', 'M8 18l-1 3M12.5 18l-1 3M17 18l-1 3'),
+    snow: wet + line('#fff', 'M7.5 19v.01M12 21v.01M16.5 19v.01'),
+    storm: wet + line('#ffc83d', 'M12.8 13.5l-2.6 4h3.4l-2.2 4'),
+  }[kind] || cloud;
+  return `<svg viewBox="0 0 24 24" aria-hidden="true">${art}</svg>`;
+}
+
 function paintWeather(w) {
-  if (!w || w.error) { $('w-temp').textContent = '--°'; $('w-meta').textContent = w?.error ? '' : '—'; return; }
-  $('w-ic').textContent = w.icon;
-  $('w-temp').textContent = `${w.temp}°${w.unit}`;
-  $('w-meta').innerHTML = `${escapeHtml(w.label)}<br>${escapeHtml(w.city)} · H${w.hi}° L${w.lo}°`;
+  const ok = !!w && !w.error;
+  $('weather').hidden = !ok;             // nothing beats a row of dashes
+  if (!ok) return;
+  const hour = (h) => cfg.clock24h ? `${String(h).padStart(2, '0')}:00` : `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
+  $('w-ic').innerHTML = weatherIcon(w.icon, w.night);
+  $('w-temp').textContent = `${w.temp}°`;
+  $('w-meta').innerHTML = `<b>${escapeHtml(w.label)}</b><span>High ${w.hi}° · Low ${w.lo}°</span><span>${escapeHtml(w.city)}</span>`;
+  $('w-hours').innerHTML = (w.hours || []).map((h) => `<div><span>${hour(h.hour)}</span>${weatherIcon(h.icon, h.night)}<b>${h.temp}°</b>${h.rain >= 20 ? `<i>${h.rain}%</i>` : ''}</div>`).join('');
 }
 
 function paintNow(s) {
@@ -246,6 +272,7 @@ async function poll() {
       paintNow(d);
       paintQueue(d.queue || []);
       paintJam(d.jam || {});
+      window.__paintCountdowns?.(d.countdowns);
       // Idle = a Jam is up but nobody but the owner is in it; nothing plays until
       // someone joins. Make that state read as "waiting", not "broken".
       const guests = (d.jam?.members || []).filter((m) => !m.isOwner).length;
